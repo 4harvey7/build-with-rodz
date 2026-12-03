@@ -26,7 +26,7 @@ date: 2026-12-31
 ## Step 2: Import the workflow
 
 1. Download the `.json` file with the button at the top of this page.
-2. In n8n: **Create workflow** → **⋯** → **Import from File**.
+2. In n8n: **Build a workflow** (or **+**) → **⋯** → **Import JSON**.
 
 ## Step 3: Connect each box
 

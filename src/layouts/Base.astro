@@ -19,8 +19,8 @@ const { title, description = site.intro } = Astro.props;
       <a href="/" class="logo"><span class="gradient-text">{site.brand}</span></a>
       <nav>
         <a href="/workflows">Workflows</a>
+        <a href="/guides/install-n8n">Install n8n</a>
         <a href={site.links.youtube} target="_blank" rel="noopener">YouTube</a>
-        <a href={site.links.github} target="_blank" rel="noopener">GitHub</a>
       </nav>
     </header>
 
@@ -36,6 +36,21 @@ const { title, description = site.intro } = Astro.props;
     </footer>
   </body>
 </html>
+
+<script>
+  // Copy button on every code block in a guide.
+  document.querySelectorAll('.prose pre').forEach((pre) => {
+    const btn = document.createElement('button');
+    btn.className = 'copy';
+    btn.textContent = 'Copy';
+    btn.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(pre.querySelector('code')?.innerText ?? '');
+      btn.textContent = 'Copied!';
+      setTimeout(() => (btn.textContent = 'Copy'), 1500);
+    });
+    pre.append(btn);
+  });
+</script>
 
 <style>
   .nav, .footer {

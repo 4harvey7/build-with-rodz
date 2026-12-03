@@ -13,7 +13,7 @@ const { Content } = await render(entry);
 ---
 
 <Base title={title} description={summary}>
-  <article class="container">
+  <article class="container article">
     <a href="/workflows" class="back">← All workflows</a>
     <h1>{title}</h1>
     <p class="summary">{summary}</p>
@@ -31,26 +31,8 @@ const { Content } = await render(entry);
   </article>
 </Base>
 
-<script>
-  // Copy button on every code block in the guide.
-  document.querySelectorAll('.prose pre').forEach((pre) => {
-    const btn = document.createElement('button');
-    btn.className = 'copy';
-    btn.textContent = 'Copy';
-    btn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(pre.querySelector('code')?.innerText ?? '');
-      btn.textContent = 'Copied!';
-      setTimeout(() => (btn.textContent = 'Copy'), 1500);
-    });
-    pre.append(btn);
-  });
-</script>
-
 <style>
-  article { max-width: 860px; }
   .back { color: var(--muted); text-decoration: none; font-size: 0.9rem; }
-  h1 { font-size: clamp(2rem, 4vw, 2.8rem); margin: 1rem 0 0.4rem; }
-  .summary { color: var(--muted); font-size: 1.1rem; }
   .meta { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 1rem 0 1.5rem; }
   .preview {
     display: block;
@@ -60,26 +42,4 @@ const { Content } = await render(entry);
     overflow: hidden;
     background: var(--surface);
   }
-
-  .prose :global(h2) { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--border); }
-  .prose :global(pre) { position: relative; padding: 1rem; border-radius: 10px; overflow-x: auto; }
-  .prose :global(code) { font-size: 0.9rem; }
-  .prose :global(:not(pre) > code) { background: var(--surface-2); padding: 0.1rem 0.4rem; border-radius: 6px; }
-  .prose :global(table) { width: 100%; border-collapse: collapse; margin: 1rem 0; display: block; overflow-x: auto; }
-  .prose :global(th), .prose :global(td) { border: 1px solid var(--border); padding: 0.6rem 0.8rem; text-align: left; vertical-align: top; }
-  .prose :global(th) { background: var(--surface); }
-  .prose :global(blockquote) { margin: 1.5rem 0; padding: 0.8rem 1.2rem; border-left: 4px solid var(--pink); background: var(--surface); border-radius: 0 10px 10px 0; }
-  .prose :global(.copy) {
-    position: absolute;
-    top: 0.5rem;
-    right: 0.5rem;
-    background: var(--surface-2);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.2rem 0.6rem;
-    cursor: pointer;
-    font-size: 0.8rem;
-  }
-  .prose :global(.copy:hover) { border-color: var(--orange); }
 </style>
