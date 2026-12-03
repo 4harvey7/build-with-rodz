@@ -1,0 +1,25 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import WorkflowCard from '../../components/WorkflowCard.astro';
+
+const workflows = (await getCollection('workflows')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
+);
+---
+
+<Base title="Workflows">
+  <section class="container">
+    <h1>All workflows</h1>
+    <p class="sub">Free n8n workflows. Download, import, add your keys, run. More coming soon.</p>
+    <div class="grid">
+      {workflows.map((entry) => <WorkflowCard entry={entry} />)}
+    </div>
+  </section>
+</Base>
+
+<style>
+  h1 { margin-bottom: 0.3rem; }
+  .sub { color: var(--muted); margin-bottom: 2rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.2rem; }
+</style>

@@ -1,0 +1,37 @@
+---
+const { entry } = Astro.props;
+const { title, summary, tags, image, setupTime } = entry.data;
+---
+
+<a class="card" href={`/workflows/${entry.id}`}>
+  <img src={image} alt={`${title} workflow in n8n`} loading="lazy" />
+  <div class="body">
+    <h3>{title}</h3>
+    <p>{summary}</p>
+    <div class="meta">
+      {tags.map((t: string) => <span class="tag">{t}</span>)}
+      <span class="time">⏱ {setupTime}</span>
+    </div>
+  </div>
+</a>
+
+<style>
+  .card {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    color: inherit;
+    text-decoration: none;
+    transition: transform 0.2s, border-color 0.2s;
+  }
+  .card:hover { transform: translateY(-4px); border-color: var(--pink); }
+  img { aspect-ratio: 1220 / 340; object-fit: contain; background: #1a1a1a; border-bottom: 1px solid var(--border); }
+  .body { padding: 1.2rem; }
+  h3 { margin: 0 0 0.4rem; }
+  p { margin: 0 0 1rem; color: var(--muted); font-size: 0.95rem; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .time { margin-left: auto; font-size: 0.8rem; color: var(--muted); }
+</style>
