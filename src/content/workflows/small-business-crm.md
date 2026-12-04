@@ -25,6 +25,10 @@ It does 4 jobs by itself:
 
 ## See it working
 
+**The form your customers fill in.** n8n makes this page for you, and you share its link:
+
+![The "Get a free quote" form with fields for name, email, phone, company, service needed, budget, how they found you, and a message](/workflows/small-business-crm-form.png)
+
 **New leads, scored by AI.** Each lead gets a Telegram alert with the reason and the next step. The last message is the daily follow-up summary:
 
 ![Telegram alerts for a hot, a warm and a cold lead, each with a reason and a next step, followed by "CRM sent 3 follow-up(s) today"](/workflows/small-business-crm-leads.png)
