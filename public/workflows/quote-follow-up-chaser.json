@@ -1,0 +1,384 @@
+{
+  "name": "Quote Follow-up Chaser",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Setup (5 min)\n1. Google Sheet with tab **Quotes** (see sheet-template.csv). Paste its ID in both Sheets nodes.\n2. Edit **Config**: your name + business name.\n3. Credentials: Google Sheets, Gmail, Google Gemini (PaLM) API key, Telegram (+ your chat ID).\n4. Activate. Runs weekdays 9:00.\n\n**Daily use:** add a row when you send a quote (status = `sent`). Change status to `won`, `lost` or `replied` and the chasing stops.",
+        "width": 440,
+        "height": 400
+      },
+      "id": "643ec474-7d67-4609-a73f-297628485ac4",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -260,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "ed22cd2f-f570-4bb8-a763-7d1f8cd421db",
+      "name": "Weekdays 9am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "76b483f3-45c6-41b2-aee3-f37d129c360b",
+              "name": "your_name",
+              "value": "Your Name",
+              "type": "string"
+            },
+            {
+              "id": "5226b588-3b63-49f2-b6cf-99fb9f0e07c7",
+              "name": "business_name",
+              "value": "Your Business",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "46ba090a-8002-4cbd-ba13-b5f5f549a2bf",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Quotes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "3cd2893b-8243-4513-98ca-3527ecc1379b",
+      "name": "Read Quotes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date(); today.setHours(0, 0, 0, 0);\n// Accepts 2026-12-04 or anything Date() understands (e.g. 12/4/2026).\nconst toDate = s => { const t = String(s || '').trim(); const d = new Date(/^\\d{4}-\\d{2}-\\d{2}$/.test(t) ? t + 'T00:00:00' : t); d.setHours(0, 0, 0, 0); return d; };\nconst daysFrom = (a, b) => Math.round((b - a) / 86400000);\nconst ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');\nconst STEPS = [2, 5, 10]; // days after the quote was sent, for follow-up 1, 2 and 3\nconst out = [];\n$input.all().forEach((item, i) => {\n  const q = item.json;\n  const done = Number(q.followups_sent) || 0;\n  if (String(q.status).trim().toLowerCase() !== 'sent' || done >= STEPS.length || !q.email) return;\n  const sent = toDate(q.sent_date);\n  if (isNaN(sent)) return;\n  if (q.last_followup && daysFrom(toDate(q.last_followup), today) < 2) return; // never email the same person two days running\n  const days = daysFrom(sent, today);\n  if (days >= STEPS[done]) out.push({ json: { ...q, step: done + 1, days_since: days }, pairedItem: { item: i } });\n});\nreturn out;"
+      },
+      "id": "b46b841d-714b-432a-9284-229fbafd5104",
+      "name": "Pick Quotes to Chase",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Step: {{ $json.step }}\nCustomer: {{ $json.customer_name }}\nService: {{ $json.service }}\nAmount: {{ $json.amount }}\nQuote sent {{ $json.days_since }} days ago.\nSender: {{ $('Config').first().json.your_name }}, {{ $('Config').first().json.business_name }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You write short, friendly follow-up emails for a small business about a quote the customer has not answered yet. Step 1 is a light check-in. Step 2 offers to answer questions or adjust the quote. Step 3 is a polite last follow-up saying we will close the file for now but they can reach out any time. Plain text, under 120 words, no pressure tactics, no made-up facts, sign off with the sender given. Reply in JSON with keys subject and body."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "5f84589b-521a-4cf8-b209-1b40b4bc8d30",
+      "name": "AI: Write Follow-up",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item, i) => {\n  const q = $('Pick Quotes to Chase').all()[i].json;\n  // the chain returns plain text; Gemini sometimes wraps JSON in ```json fences\n  const ai = JSON.parse(String(item.json.text).trim().replace(/^```(?:json)?\\s*|\\s*```$/g, ''));\n  return { json: { quote_id: q.quote_id, customer_name: q.customer_name, email: q.email, step: q.step, subject: ai.subject, body: ai.body }, pairedItem: { item: i } };\n});"
+      },
+      "id": "1c96f0eb-a3ca-4298-b55b-1ebef86cc1a7",
+      "name": "Read AI Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "aa87cea0-4275-49e9-bf0f-4debac18b553",
+      "name": "Send Follow-up",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date(); today.setHours(0, 0, 0, 0);\n// Accepts 2026-12-04 or anything Date() understands (e.g. 12/4/2026).\nconst toDate = s => { const t = String(s || '').trim(); const d = new Date(/^\\d{4}-\\d{2}-\\d{2}$/.test(t) ? t + 'T00:00:00' : t); d.setHours(0, 0, 0, 0); return d; };\nconst daysFrom = (a, b) => Math.round((b - a) / 86400000);\nconst ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');\nreturn $('Read AI Email').all().map((r, i) => ({ json: { quote_id: r.json.quote_id, followups_sent: r.json.step, last_followup: ymd(today), ...(r.json.step >= 3 ? { status: 'no response' } : {}) }, pairedItem: { item: i } }));"
+      },
+      "id": "d07930d9-0b2d-4b51-ab43-920e20339d02",
+      "name": "Mark Followed Up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Quotes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "quote_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "7c3de427-d9a8-4f45-8bcc-1c7624ce143c",
+      "name": "Save Progress",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $('Read AI Email').all().map(r => r.json);\nreturn [{ json: { message: '📨 Sent ' + rows.length + ' quote follow-up(s) today:\\n' + rows.map(r => '• ' + r.customer_name + ' - follow-up ' + r.step + (r.step >= 3 ? ' (final)' : '')).join('\\n') } }];"
+      },
+      "id": "25e9b64e-7ace-487f-a36c-837fe5a86eaf",
+      "name": "Daily Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PASTE_YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "226d55e8-b7d9-4ade-9016-f289ecfeddf8",
+      "name": "Tell Owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "714ed544-dbb2-4c25-9471-6d6b0bab3939",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1140,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Weekdays 9am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Quotes": {
+      "main": [
+        [
+          {
+            "node": "Pick Quotes to Chase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Quotes to Chase": {
+      "main": [
+        [
+          {
+            "node": "AI: Write Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: Write Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Read AI Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read AI Email": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Mark Followed Up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Followed Up": {
+      "main": [
+        [
+          {
+            "node": "Save Progress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Progress": {
+      "main": [
+        [
+          {
+            "node": "Daily Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Summary": {
+      "main": [
+        [
+          {
+            "node": "Tell Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI: Write Follow-up",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

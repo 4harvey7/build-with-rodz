@@ -20,7 +20,6 @@ const { title, description = site.intro } = Astro.props;
       <nav>
         <a href="/workflows">Workflows</a>
         <a href="/guides/install-n8n">Install n8n</a>
-        <a href={site.links.youtube} target="_blank" rel="noopener">YouTube</a>
       </nav>
     </header>
 
@@ -29,7 +28,6 @@ const { title, description = site.intro } = Astro.props;
     <footer class="container footer">
       <p>© {new Date().getFullYear()} {site.name}</p>
       <nav>
-        <a href={site.links.youtube} target="_blank" rel="noopener">YouTube</a>
         <a href={site.links.github} target="_blank" rel="noopener">GitHub</a>
         <a href={site.links.linkedin} target="_blank" rel="noopener">LinkedIn</a>
       </nav>

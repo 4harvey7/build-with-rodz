@@ -19,6 +19,12 @@ Every morning at 7am, your phone gets **one message** like this:
 
 You set it up once. After that, it runs by itself every day.
 
+## See it working
+
+A real message the bot sent me on Telegram:
+
+![Telegram message from My Morning Bot with today's weather, two calendar events and a tip for the day](/workflows/morning-briefing-result.png)
+
 ## How it works (in plain words)
 
 In n8n, a **workflow** is a chain of boxes. Each box does one job, then passes its result to the next box. This workflow has 7 boxes:

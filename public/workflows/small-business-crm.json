@@ -1,0 +1,1586 @@
+{
+  "name": "Small Business CRM",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Small Business CRM — setup (10 min)\n1. Make ONE Google Sheet with 3 tabs: **Contacts**, **Deals**, **Activities** (upload crm-sheet.xlsx, or paste the CSV headers). Paste its ID into every Google Sheets node.\n2. Edit **Config**: your name + business name.\n3. Credentials: Google Sheets, Gmail, Google Gemini (PaLM) API (\"networking ai\"), Telegram + your chat ID.\n4. Activate. Share the form URL from **New Lead Form**.\n\n**Daily use:** move a deal through the stages by editing the **stage** cell in Deals: new → contacted → quoted → won / lost. Won and lost deals are never chased.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "615cd937-da52-4828-ae26-d5bb3df68dcf",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## A. New lead comes in\nForm → dedupe contact → AI scores the lead → save Contact, Deal, Activity → Telegram alert",
+        "width": 1960,
+        "height": 120,
+        "color": 4
+      },
+      "id": "88a181b7-6f10-47de-bc37-8b6aa4680708",
+      "name": "Note A",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## B. Daily follow-ups (weekdays 9am)\nFind quiet deals → AI writes the email → Gmail sends it → update Deal → log Activity → Telegram summary",
+        "width": 2440,
+        "height": 120,
+        "color": 5
+      },
+      "id": "b74f775d-453c-45b3-94f8-bd3d20bfa96c",
+      "name": "Note B",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## C. Weekly pipeline report (Mondays 8am)\nRead all deals → count stages, money and win rate → Telegram",
+        "width": 900,
+        "height": 120,
+        "color": 6
+      },
+      "id": "df7b6ce7-77a2-4e09-8c5a-a43dc69ba973",
+      "name": "Note C",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        840
+      ]
+    },
+    {
+      "parameters": {
+        "path": "crm-new-lead",
+        "formTitle": "Get a free quote",
+        "formDescription": "Tell us what you need and we'll get back to you within one working day.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Name",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Phone"
+            },
+            {
+              "fieldLabel": "Company"
+            },
+            {
+              "fieldLabel": "Service needed",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Budget",
+              "fieldType": "number",
+              "placeholder": "Rough amount, numbers only"
+            },
+            {
+              "fieldLabel": "How did you find us?",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Website"
+                  },
+                  {
+                    "option": "Facebook / Messenger"
+                  },
+                  {
+                    "option": "Referral"
+                  },
+                  {
+                    "option": "Walk-in"
+                  },
+                  {
+                    "option": "Other"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Message",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6f19fc59-2fbf-4fd1-87e6-cfa325af67f8",
+      "name": "New Lead Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        0
+      ],
+      "webhookId": "6514b31a-82a8-4d99-a549-40e4faf60b26"
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Contacts",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "ff7dd9af-34b9-440d-877a-e1839849cd5c",
+      "name": "Read Contacts",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        400,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date(); today.setHours(0, 0, 0, 0);\n// Accepts 2026-12-04 or anything Date() understands (e.g. 12/4/2026).\nconst toDate = s => { const t = String(s || '').trim(); const d = new Date(/^\\d{4}-\\d{2}-\\d{2}$/.test(t) ? t + 'T00:00:00' : t); d.setHours(0, 0, 0, 0); return d; };\nconst daysFrom = (a, b) => Math.round((b - a) / 86400000);\nconst pad = n => String(n).padStart(2, '0');\nconst ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());\nconst f = $('New Lead Form').first().json;\nconst email = String(f['Email'] || '').trim().toLowerCase();\n// Same email = same person: reuse their contact_id instead of making a duplicate.\nconst existing = $input.all().map(i => i.json).find(c => String(c.email || '').trim().toLowerCase() === email);\nconst now = new Date();\nconst stamp = ymd(now).slice(2).replace(/-/g, '') + '-' + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());\nreturn [{ json: {\n  contact_id: existing ? existing.contact_id : 'C-' + stamp,\n  deal_id: 'D-' + stamp,\n  returning: Boolean(existing),\n  first_seen: existing ? existing.created_date : ymd(today),\n  name: String(f['Name'] || '').trim(),\n  email,\n  phone: String(f['Phone'] || '').trim(),\n  company: String(f['Company'] || '').trim(),\n  source: f['How did you find us?'] || 'Other',\n  service: String(f['Service needed'] || '').trim(),\n  amount: Number(f['Budget']) || 0,\n  message: String(f['Message'] || '').trim(),\n  today: ymd(today),\n} }];"
+      },
+      "id": "f13b60e1-e00c-4268-b577-8560677fe363",
+      "name": "Prepare Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Name: {{ $json.name }}\nCompany: {{ $json.company || 'none' }}\nService needed: {{ $json.service }}\nBudget: {{ $json.amount || 'not given' }}\nFound us via: {{ $json.source }}\nReturning customer: {{ $json.returning ? 'yes' : 'no' }}\nMessage: {{ $json.message || 'none' }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You qualify sales leads for a small service business. Score the lead: \"hot\" = clear need and budget or wants to start soon; \"warm\" = real interest but missing details; \"cold\" = vague, very low budget, or looks like spam. Returning customers lean warmer. Reply in JSON only, with keys score (hot, warm or cold), reason (one short sentence) and next_step (one short action for the owner, e.g. \"Call today and book a site visit\"). Do not invent facts."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "042d7d15-4c6d-44f2-a4c4-d21f663166f6",
+      "name": "AI: Score Lead",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "1b63d6a5-b048-4163-a869-b00791b96e9b",
+      "name": "Gemini (Score)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        820,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Prepare Lead').first().json;\n// Never lose a lead because the AI answered badly: fall back to \"warm\".\nlet ai = { score: 'warm', reason: 'AI reply could not be read', next_step: 'Review this lead' };\ntry { ai = JSON.parse(String($input.first().json.text).trim().replace(/^```(?:json)?\\s*|\\s*```$/g, '')); } catch (e) {}\nconst score = ['hot', 'warm', 'cold'].includes(String(ai.score).toLowerCase()) ? String(ai.score).toLowerCase() : 'warm';\nreturn [{ json: { ...lead, lead_score: score, score_reason: ai.reason || '', next_step: ai.next_step || '' } }];"
+      },
+      "id": "a19b494c-5ecd-4f54-b405-c885da320741",
+      "name": "Read AI Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ebfb51be-0294-4308-9442-526ff55ae4c4",
+              "name": "contact_id",
+              "value": "={{ $('Read AI Score').first().json.contact_id }}",
+              "type": "string"
+            },
+            {
+              "id": "86a4da4d-5d6a-4af4-a087-6c9a57035ee9",
+              "name": "name",
+              "value": "={{ $('Read AI Score').first().json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "34726137-2217-46ab-b8b7-bd93e0a2a276",
+              "name": "email",
+              "value": "={{ $('Read AI Score').first().json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a1fc2eb2-0ba3-4728-b60f-a9969304cb18",
+              "name": "phone",
+              "value": "={{ $('Read AI Score').first().json.phone }}",
+              "type": "string"
+            },
+            {
+              "id": "79c2e6ad-9f5e-402f-9bf2-728ecf377da0",
+              "name": "company",
+              "value": "={{ $('Read AI Score').first().json.company }}",
+              "type": "string"
+            },
+            {
+              "id": "adf246f6-a404-4613-b412-25860d70c570",
+              "name": "source",
+              "value": "={{ $('Read AI Score').first().json.source }}",
+              "type": "string"
+            },
+            {
+              "id": "47ebf0e9-ed25-44cb-a5bc-e886c2288a99",
+              "name": "created_date",
+              "value": "={{ $('Read AI Score').first().json.first_seen }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "134f2e8c-c4e9-4c7b-a139-e6baa9c23faa",
+      "name": "Contact Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1360,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Contacts",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "3b454207-4774-40eb-a8b2-df748d82eb0d",
+      "name": "Save Contact",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1600,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "43e79756-1700-430a-89c9-b39b03d77a13",
+              "name": "deal_id",
+              "value": "={{ $('Read AI Score').first().json.deal_id }}",
+              "type": "string"
+            },
+            {
+              "id": "2375a7d0-53f1-4142-87ed-b6d0c5ed18f7",
+              "name": "contact_id",
+              "value": "={{ $('Read AI Score').first().json.contact_id }}",
+              "type": "string"
+            },
+            {
+              "id": "40d4d6fa-8f8a-4837-b856-7be6cc87c515",
+              "name": "contact_name",
+              "value": "={{ $('Read AI Score').first().json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "d19a5fd8-9f97-405c-b334-617df8e4d33f",
+              "name": "email",
+              "value": "={{ $('Read AI Score').first().json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "b22ad2e1-b95e-44cb-90a1-b55c45920903",
+              "name": "service",
+              "value": "={{ $('Read AI Score').first().json.service }}",
+              "type": "string"
+            },
+            {
+              "id": "71110c15-269f-4436-ab01-125e73c76bd5",
+              "name": "amount",
+              "value": "={{ $('Read AI Score').first().json.amount }}",
+              "type": "string"
+            },
+            {
+              "id": "f76d3d90-fbae-4771-a341-39a49d33e892",
+              "name": "stage",
+              "value": "new",
+              "type": "string"
+            },
+            {
+              "id": "3254e38c-690d-4b12-b7dc-7ed38307e028",
+              "name": "lead_score",
+              "value": "={{ $('Read AI Score').first().json.lead_score }}",
+              "type": "string"
+            },
+            {
+              "id": "2f94893f-d2bd-473c-9e33-79c8cf7b2281",
+              "name": "created_date",
+              "value": "={{ $('Read AI Score').first().json.today }}",
+              "type": "string"
+            },
+            {
+              "id": "dee36f7a-0927-461a-831b-0a9710a92099",
+              "name": "last_contact",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "79f763c7-107b-453f-96ae-8a87ad7bd7b8",
+              "name": "followups_sent",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "946a6e4b-9666-4553-afc9-c9590d85840a",
+              "name": "next_step",
+              "value": "={{ $('Read AI Score').first().json.next_step }}",
+              "type": "string"
+            },
+            {
+              "id": "02914837-0afa-482e-aee3-0fa5158221c0",
+              "name": "notes",
+              "value": "={{ $('Read AI Score').first().json.message }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "88656661-c1a3-4b0a-ad3b-b05fab1c89f5",
+      "name": "Deal Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1840,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Deals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "fac33e1d-6a36-4f09-97d3-0f577761f09e",
+      "name": "Add Deal",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2080,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "06a71427-654b-43a7-ab87-f56f9323471f",
+              "name": "date",
+              "value": "={{ $('Read AI Score').first().json.today }}",
+              "type": "string"
+            },
+            {
+              "id": "ff0ca79f-4b6a-48b9-82e8-6d90dc60e35b",
+              "name": "deal_id",
+              "value": "={{ $('Read AI Score').first().json.deal_id }}",
+              "type": "string"
+            },
+            {
+              "id": "00b3a4aa-95e5-43af-a3c9-1a1123a0b983",
+              "name": "contact_id",
+              "value": "={{ $('Read AI Score').first().json.contact_id }}",
+              "type": "string"
+            },
+            {
+              "id": "9c2ce1a5-a5b5-49dc-b29f-5e41b565e60e",
+              "name": "type",
+              "value": "lead created",
+              "type": "string"
+            },
+            {
+              "id": "241641b0-d914-42a0-97b1-88f5a6a578bb",
+              "name": "details",
+              "value": "={{ $('Read AI Score').first().json.source }} form · scored {{ $('Read AI Score').first().json.lead_score }}: {{ $('Read AI Score').first().json.score_reason }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "699f66ba-0a79-44ae-b599-59299761daef",
+      "name": "Activity Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Activities",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "bba5507c-0918-40a4-9a95-b5426f7beb71",
+      "name": "Log Activity",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PASTE_YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ ({ hot: '🔥 HOT', warm: '🌤 WARM', cold: '🧊 COLD' })[$('Read AI Score').first().json.lead_score] }} lead{{ $('Read AI Score').first().json.returning ? ' (returning customer)' : '' }}\n{{ $('Read AI Score').first().json.name }}{{ $('Read AI Score').first().json.company ? ' · ' + $('Read AI Score').first().json.company : '' }}\n{{ $('Read AI Score').first().json.service }} · budget {{ $('Read AI Score').first().json.amount || '?' }}\n📧 {{ $('Read AI Score').first().json.email }}{{ $('Read AI Score').first().json.phone ? '  📞 ' + $('Read AI Score').first().json.phone : '' }}\nWhy: {{ $('Read AI Score').first().json.score_reason }}\nNext: {{ $('Read AI Score').first().json.next_step }}\nDeal {{ $('Read AI Score').first().json.deal_id }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "3c64060b-0621-40f8-bb82-60cdf5b7a22e",
+      "name": "Alert Owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "f6310968-2ed9-4f13-b77f-e1919823be38",
+      "name": "Weekdays 9am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "143595b4-d89c-4e93-bf49-4ef63d8f6e88",
+              "name": "your_name",
+              "value": "Your Name",
+              "type": "string"
+            },
+            {
+              "id": "ec33ac05-a775-4f60-8790-e008e2eecaaa",
+              "name": "business_name",
+              "value": "Your Business",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a3306a42-d78d-4dfb-b2fa-47176593f5a3",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        400,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Deals",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "0c26927c-7a72-4dd2-9c93-79fd6a7c5b11",
+      "name": "Read Deals",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        640,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date(); today.setHours(0, 0, 0, 0);\n// Accepts 2026-12-04 or anything Date() understands (e.g. 12/4/2026).\nconst toDate = s => { const t = String(s || '').trim(); const d = new Date(/^\\d{4}-\\d{2}-\\d{2}$/.test(t) ? t + 'T00:00:00' : t); d.setHours(0, 0, 0, 0); return d; };\nconst daysFrom = (a, b) => Math.round((b - a) / 86400000);\nconst pad = n => String(n).padStart(2, '0');\nconst ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());\n// Days of silence before we follow up, per stage. won / lost are never chased.\nconst WAIT = { new: 1, contacted: 3, quoted: 3 };\nconst MAX_FOLLOWUPS = 3;\nconst out = [];\n$input.all().forEach((item, i) => {\n  const d = item.json;\n  const stage = String(d.stage || '').trim().toLowerCase();\n  const sent = Number(d.followups_sent) || 0;\n  if (!Object.hasOwn(WAIT, stage) || sent >= MAX_FOLLOWUPS || !d.email) return;\n  const last = toDate(d.last_contact || d.created_date);\n  if (isNaN(last)) return;\n  const days = daysFrom(last, today);\n  if (days >= WAIT[stage]) out.push({ json: { ...d, stage, step: sent + 1, days_quiet: days }, pairedItem: { item: i } });\n});\nreturn out;"
+      },
+      "id": "d650a820-18ec-4cd4-8c5a-2c9bc846a795",
+      "name": "Find Deals to Chase",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Stage: {{ $json.stage }}\nFollow-up number: {{ $json.step }} of 3\nCustomer: {{ $json.contact_name }}\nService: {{ $json.service }}\nAmount: {{ $json.amount || 'not set' }}\nDays since last contact: {{ $json.days_quiet }}\nTheir original message / notes: {{ $json.notes || 'none' }}\nSender: {{ $('Config').first().json.your_name }}, {{ $('Config').first().json.business_name }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You write short, friendly follow-up emails for a small business. Stage \"new\": thank them for the enquiry and ask one or two questions to understand the job. Stage \"contacted\": check in and offer a quote or a quick call. Stage \"quoted\": ask if they have questions about the quote and offer to adjust it. Follow-up 3 is a polite last message saying they can reach out any time. Plain text, under 120 words, no pressure, no made-up prices or facts, sign off with the sender given. Reply in JSON only, with keys subject and body."
+            }
+          ]
+        },
+        "batching": {}
+      },
+      "id": "18200aaf-a15e-4df6-b241-3a8add37aa2b",
+      "name": "AI: Write Follow-up",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1120,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "787aace9-9900-4b11-945d-38ed15604b43",
+      "name": "Gemini (Follow-up)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1060,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const deals = $('Find Deals to Chase').all();\nconst out = [];\n$input.all().forEach((item, i) => {\n  const d = deals[i].json;\n  try {\n    const ai = JSON.parse(String(item.json.text).trim().replace(/^```(?:json)?\\s*|\\s*```$/g, ''));\n    if (!ai.subject || !ai.body) throw new Error('missing subject or body');\n    out.push({ json: { deal_id: d.deal_id, contact_id: d.contact_id, contact_name: d.contact_name, email: d.email, stage: d.stage, step: d.step, subject: ai.subject, body: ai.body }, pairedItem: { item: i } });\n  } catch (e) {\n    // Skip this one today rather than email a broken message; it is retried tomorrow.\n  }\n});\nreturn out;"
+      },
+      "id": "af12b575-9417-4a6f-b104-580a081d62bc",
+      "name": "Read AI Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "7ce8e767-0bf4-49c4-b1d0-d48aa560cfa8",
+      "name": "Send Follow-up",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1600,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a3fafe62-06e5-4b8d-a051-2966b748d327",
+              "name": "deal_id",
+              "value": "={{ $('Read AI Email').item.json.deal_id }}",
+              "type": "string"
+            },
+            {
+              "id": "f3e0b356-c620-41f5-8e56-aab42f6b4809",
+              "name": "stage",
+              "value": "={{ $('Read AI Email').item.json.stage === 'new' ? 'contacted' : $('Read AI Email').item.json.stage }}",
+              "type": "string"
+            },
+            {
+              "id": "78dc44e9-086a-4964-9824-acd9890c0b54",
+              "name": "last_contact",
+              "value": "={{ $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "a5c0f628-0ef0-43eb-9265-1e2ca9918604",
+              "name": "followups_sent",
+              "value": "={{ $('Read AI Email').item.json.step }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eab8412a-bbc6-42cc-9a44-1a0b081c4b59",
+      "name": "Deal Update",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1840,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Deals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "deal_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "0b4477d7-6f7b-417c-9bc3-47f127225043",
+      "name": "Update Deal",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2080,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5a5c82d5-8651-48dc-a2c6-ba221d2f6184",
+              "name": "date",
+              "value": "={{ $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "62fde2cb-5892-41d1-a00b-5bc67e8fc58e",
+              "name": "deal_id",
+              "value": "={{ $('Read AI Email').item.json.deal_id }}",
+              "type": "string"
+            },
+            {
+              "id": "2428d1ed-c49b-4504-948f-ce4d5518a45e",
+              "name": "contact_id",
+              "value": "={{ $('Read AI Email').item.json.contact_id }}",
+              "type": "string"
+            },
+            {
+              "id": "69e49f18-59b6-46fc-b732-7c29fc03c8f7",
+              "name": "type",
+              "value": "email sent",
+              "type": "string"
+            },
+            {
+              "id": "af7023a8-ebeb-480e-8f12-f4218fdcdc47",
+              "name": "details",
+              "value": "=Follow-up {{ $('Read AI Email').item.json.step }}: {{ $('Read AI Email').item.json.subject }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5322065a-5700-489b-8ac2-341169cb64d3",
+      "name": "Follow-up Activity",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2320,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Activities",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "0b340e55-628d-4e2e-a886-c6ea5022318a",
+      "name": "Log Follow-up",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2560,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $('Read AI Email').all().map(r => r.json);\nreturn [{ json: { message: '📨 CRM sent ' + rows.length + ' follow-up(s) today:\\n' + rows.map(r => '• ' + r.contact_name + ' (' + r.stage + ') - follow-up ' + r.step + (r.step >= 3 ? ' (last one)' : '')).join('\\n') } }];"
+      },
+      "id": "18c180a3-4991-4b33-8075-82c5ecb998d5",
+      "name": "Daily Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PASTE_YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "7c59d60d-d255-4aa5-8a42-2d6cba8e747d",
+      "name": "Tell Owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3040,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "3df97408-cbdf-40dd-8fe1-f0cba40970b7",
+      "name": "Mondays 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        1080
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Deals",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "0d9cc7d7-e124-4cee-9fa2-1efe5d3d8e6f",
+      "name": "Read All Deals",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        400,
+        1080
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const today = new Date(); today.setHours(0, 0, 0, 0);\n// Accepts 2026-12-04 or anything Date() understands (e.g. 12/4/2026).\nconst toDate = s => { const t = String(s || '').trim(); const d = new Date(/^\\d{4}-\\d{2}-\\d{2}$/.test(t) ? t + 'T00:00:00' : t); d.setHours(0, 0, 0, 0); return d; };\nconst daysFrom = (a, b) => Math.round((b - a) / 86400000);\nconst pad = n => String(n).padStart(2, '0');\nconst ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());\nconst deals = $input.all().map(i => i.json).filter(d => d.deal_id);\nconst stageOf = d => String(d.stage || '').trim().toLowerCase();\nconst money = v => Number(String(v).replace(/[^0-9.]/g, '')) || 0;\nconst sum = list => list.reduce((s, d) => s + money(d.amount), 0);\nconst fmt = n => n.toLocaleString('en-US', { maximumFractionDigits: 0 });\nconst OPEN = ['new', 'contacted', 'quoted'];\nconst open = deals.filter(d => OPEN.includes(stageOf(d)));\nconst won = deals.filter(d => stageOf(d) === 'won');\nconst lost = deals.filter(d => stageOf(d) === 'lost');\nconst closed = won.length + lost.length;\nconst newThisWeek = deals.filter(d => daysFrom(toDate(d.created_date), today) < 7).length;\nconst hot = open.filter(d => String(d.lead_score).toLowerCase() === 'hot');\nconst quiet = open.filter(d => (Number(d.followups_sent) || 0) >= 3);\nconst lines = [\n  '📊 Weekly pipeline report',\n  'New leads this week: ' + newThisWeek,\n  'Open deals: ' + open.length + ' (worth ' + fmt(sum(open)) + ')',\n  OPEN.map(s => '  ' + s + ': ' + open.filter(d => stageOf(d) === s).length).join('\\n'),\n  'Won: ' + won.length + ' (worth ' + fmt(sum(won)) + ') · Lost: ' + lost.length,\n  'Win rate: ' + (closed ? Math.round(100 * won.length / closed) + '%' : 'no closed deals yet'),\n];\nif (hot.length) lines.push('🔥 Hot and still open: ' + hot.map(d => d.contact_name).join(', '));\nif (quiet.length) lines.push('📵 No reply after 3 follow-ups, call or close: ' + quiet.map(d => d.contact_name).join(', '));\nreturn [{ json: { message: lines.join('\\n') } }];"
+      },
+      "id": "f18043e7-a4e1-4096-8472-d1acc8c84f45",
+      "name": "Pipeline Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        1080
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PASTE_YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "933da91d-02ad-49cd-a74c-12eddf144176",
+      "name": "Send Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        1080
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## D. Customer replied (checks Gmail every minute)\nA customer with an open deal emails you → update Deal (last_contact = today) → log Activity → Telegram alert",
+        "width": 1960,
+        "height": 120,
+        "color": 3
+      },
+      "id": "439b2249-ebbb-4b99-9ef0-29f929744584",
+      "name": "Note D",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        1380
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "-from:me"
+        },
+        "options": {}
+      },
+      "id": "6d0a84ff-8f68-49c9-9b4e-1bac48a977a2",
+      "name": "Customer Replied",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        1620
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Deals",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "183c2fca-b078-43ba-868a-ea54f3880dff",
+      "name": "Read Deals (Replies)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        400,
+        1620
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// \"ana+shop@gmail.com\" and \"ana@gmail.com\" are the same inbox, so compare without the +tag.\nconst base = e => String(e || '').trim().toLowerCase().replace(/\\+[^@]*@/, '@');\nconst OPEN = ['new', 'contacted', 'quoted'];\nconst stageOf = d => String(d.stage || '').trim().toLowerCase();\nconst deals = $input.all().map(i => i.json).filter(d => d.deal_id && d.email && OPEN.includes(stageOf(d)));\nconst out = [];\n$('Customer Replied').all().forEach((item, i) => {\n  const m = item.json;\n  const from = base((m.from && m.from.value && m.from.value[0] && m.from.value[0].address) || String(m.From || '').replace(/^.*</, '').replace(/>.*$/, ''));\n  // Newest open deal of this customer; emails from anyone else are ignored.\n  const d = deals.filter(x => base(x.email) === from).sort((a, b) => String(b.created_date).localeCompare(String(a.created_date)))[0];\n  if (!d) return;\n  const text = String(m.text || m.snippet || '').split(/\\r?\\nOn [\\s\\S]*?wrote:/)[0].replace(/\\s+/g, ' ').trim(); // drop the quoted old email\n  out.push({ json: { deal_id: d.deal_id, contact_id: d.contact_id, contact_name: d.contact_name, stage: stageOf(d), subject: m.subject || m.Subject || '', text: text.slice(0, 300) }, pairedItem: { item: 0 } });\n});\nreturn out;"
+      },
+      "id": "08f5699f-34ac-487b-b50c-1552e9ed8397",
+      "name": "Match Reply to Deal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        1620
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "df56f85a-fc31-48ae-8405-60f9836b0585",
+              "name": "deal_id",
+              "value": "={{ $('Match Reply to Deal').item.json.deal_id }}",
+              "type": "string"
+            },
+            {
+              "id": "041a364c-8c92-4e33-b412-cae3d29e79c8",
+              "name": "stage",
+              "value": "={{ $('Match Reply to Deal').item.json.stage === 'new' ? 'contacted' : $('Match Reply to Deal').item.json.stage }}",
+              "type": "string"
+            },
+            {
+              "id": "ed2ee0de-742f-4b55-9749-ad2c6e32b20a",
+              "name": "last_contact",
+              "value": "={{ $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "00ef2dec-9ee9-46eb-b161-e670b54dd8b4",
+      "name": "Reply Update",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        1620
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Deals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "deal_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "de9771f7-5982-4e6a-8cd3-eaf97a9c0676",
+      "name": "Update Deal (Reply)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        1620
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfcb3273-5d73-4a56-91d7-b26c6c4dc5d5",
+              "name": "date",
+              "value": "={{ $now.toFormat('yyyy-MM-dd') }}",
+              "type": "string"
+            },
+            {
+              "id": "4878032e-d313-41d1-a289-5e91a66b0b66",
+              "name": "deal_id",
+              "value": "={{ $('Match Reply to Deal').item.json.deal_id }}",
+              "type": "string"
+            },
+            {
+              "id": "8a802fde-6763-40a4-850f-77cdf88e1e50",
+              "name": "contact_id",
+              "value": "={{ $('Match Reply to Deal').item.json.contact_id }}",
+              "type": "string"
+            },
+            {
+              "id": "e2f8e0c5-2001-4034-a41c-ed090a6c0028",
+              "name": "type",
+              "value": "message",
+              "type": "string"
+            },
+            {
+              "id": "bc3b9155-2b09-4ef9-98b9-1808152ff747",
+              "name": "details",
+              "value": "=Customer replied: {{ $('Match Reply to Deal').item.json.subject }} · {{ $('Match Reply to Deal').item.json.text.slice(0, 150) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a2b868b7-8ab8-43f4-8d92-4f1ff6e7af48",
+      "name": "Reply Activity",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1360,
+        1620
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Activities",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "82031507-6317-4bf4-893e-c8e34280c09a",
+      "name": "Log Reply",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1600,
+        1620
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PASTE_YOUR_TELEGRAM_CHAT_ID",
+        "text": "=💬 {{ $('Match Reply to Deal').item.json.contact_name }} replied (deal {{ $('Match Reply to Deal').item.json.deal_id }}, {{ $('Match Reply to Deal').item.json.stage }})\nSubject: {{ $('Match Reply to Deal').item.json.subject }}\n\"{{ $('Match Reply to Deal').item.json.text }}\"\nReply to them from Gmail, then update the stage in the sheet.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "a8a8afbf-b69d-45dc-a194-fb52f2b12afd",
+      "name": "Reply Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1840,
+        1620
+      ]
+    }
+  ],
+  "connections": {
+    "New Lead Form": {
+      "main": [
+        [
+          {
+            "node": "Read Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Contacts": {
+      "main": [
+        [
+          {
+            "node": "Prepare Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Lead": {
+      "main": [
+        [
+          {
+            "node": "AI: Score Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: Score Lead": {
+      "main": [
+        [
+          {
+            "node": "Read AI Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read AI Score": {
+      "main": [
+        [
+          {
+            "node": "Contact Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact Row": {
+      "main": [
+        [
+          {
+            "node": "Save Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Contact": {
+      "main": [
+        [
+          {
+            "node": "Deal Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deal Row": {
+      "main": [
+        [
+          {
+            "node": "Add Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Deal": {
+      "main": [
+        [
+          {
+            "node": "Activity Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Activity Row": {
+      "main": [
+        [
+          {
+            "node": "Log Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Activity": {
+      "main": [
+        [
+          {
+            "node": "Alert Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini (Score)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI: Score Lead",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekdays 9am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Deals": {
+      "main": [
+        [
+          {
+            "node": "Find Deals to Chase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Deals to Chase": {
+      "main": [
+        [
+          {
+            "node": "AI: Write Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: Write Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Read AI Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read AI Email": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Deal Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deal Update": {
+      "main": [
+        [
+          {
+            "node": "Update Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Deal": {
+      "main": [
+        [
+          {
+            "node": "Follow-up Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Follow-up Activity": {
+      "main": [
+        [
+          {
+            "node": "Log Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Daily Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Summary": {
+      "main": [
+        [
+          {
+            "node": "Tell Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini (Follow-up)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI: Write Follow-up",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mondays 8am": {
+      "main": [
+        [
+          {
+            "node": "Read All Deals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All Deals": {
+      "main": [
+        [
+          {
+            "node": "Pipeline Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pipeline Report": {
+      "main": [
+        [
+          {
+            "node": "Send Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer Replied": {
+      "main": [
+        [
+          {
+            "node": "Read Deals (Replies)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Deals (Replies)": {
+      "main": [
+        [
+          {
+            "node": "Match Reply to Deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Reply to Deal": {
+      "main": [
+        [
+          {
+            "node": "Reply Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Update": {
+      "main": [
+        [
+          {
+            "node": "Update Deal (Reply)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Deal (Reply)": {
+      "main": [
+        [
+          {
+            "node": "Reply Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply Activity": {
+      "main": [
+        [
+          {
+            "node": "Log Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Reply": {
+      "main": [
+        [
+          {
+            "node": "Reply Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

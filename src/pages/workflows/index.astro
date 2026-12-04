@@ -11,7 +11,7 @@ const workflows = (await getCollection('workflows')).sort(
 <Base title="Workflows">
   <section class="container">
     <h1>All workflows</h1>
-    <p class="sub">Free n8n workflows. Download, import, add your keys, run. More coming soon.</p>
+    <p class="sub">Free workflows for your everyday life and small business. Pick one, download it, and set it up in minutes. More coming soon.</p>
     <div class="grid">
       {workflows.map((entry) => <WorkflowCard entry={entry} />)}
     </div>

@@ -3,7 +3,7 @@ export const site = {
   name: 'Rodz Harvey',
   brand: 'Build with Rodz',
   intro:
-    'I build n8n automations that do the boring stuff for me. Every workflow here is free: download it, follow the steps, and run it on your own n8n.',
+    'Simple n8n automations for your daily life and your small business. They do the boring jobs for you, like replying to missed calls, chasing quotes, and sending your morning update. All free. Download one, follow the steps, and you are done.',
   links: {
     youtube: 'https://www.youtube.com/@BuildwithRodz',
     github: 'https://github.com/4harvey7',

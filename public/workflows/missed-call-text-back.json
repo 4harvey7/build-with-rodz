@@ -1,0 +1,459 @@
+{
+  "name": "Missed-Call Text-Back + AI Lead Catcher",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Setup (10 min)\n1. Twilio number → Voice webhook = **Incoming Call** production URL, Messaging webhook = **SMS Reply** production URL (both HTTP POST).\n2. In **Forward to Your Phone** replace `+15550000000` with your real phone and `YOUR-N8N-DOMAIN` with your n8n address.\n3. Replace `[Your Business]` in **Text Caller Back** and **AI: Understand Message**.\n4. Google Sheet with tab **Leads** (see sheet-template.csv). Paste its ID in both Sheets nodes.\n5. Credentials: Twilio, Google Sheets, Gemini (Header Auth: Name = Authorization, Value = Bearer YOUR_GEMINI_KEY), Telegram (+ your chat ID).\n6. Activate.",
+        "width": 440,
+        "height": 460
+      },
+      "id": "47ea05bc-8fda-4393-bb0f-fb74614e1cde",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -260,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "missed-call-incoming",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "87226245-eac0-49c4-9085-0b3dc8021693",
+      "name": "Incoming Call",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "webhookId": "118ebb51-449c-46da-942a-ec01b335e25b"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Dial timeout=\"20\" action=\"https://YOUR-N8N-DOMAIN/webhook/missed-call-status\">+15550000000</Dial></Response>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/xml"
+              }
+            ]
+          }
+        }
+      },
+      "id": "732ec472-4a03-4896-9ce4-97f553a6cf41",
+      "name": "Forward to Your Phone",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "missed-call-status",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "eb7b917f-5e52-42f7-be34-54928c9fedfb",
+      "name": "Call Status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        220
+      ],
+      "webhookId": "07225756-28d5-4691-be1d-c053ada3bc65"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<Response></Response>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/xml"
+              }
+            ]
+          }
+        }
+      },
+      "id": "5b8cf37f-32fe-46c1-9af9-12fd91aa14e3",
+      "name": "Ack Call Status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Twilio sets DialCallStatus to 'completed' only when someone picked up.\nreturn $input.all().flatMap((item, i) => {\n  const b = item.json.body || {};\n  if (b.DialCallStatus === 'completed' || !/^\\+\\d+$/.test(b.From || '')) return []; // answered, or hidden number\n  return [{ json: { time: new Date().toLocaleString(), phone: b.From, status: 'missed call - texted back' }, pairedItem: { item: i } }];\n});"
+      },
+      "id": "f7eebfc6-375d-425c-9b85-13f59858d3e2",
+      "name": "Missed Call?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "fc56725a-d17d-4fb8-b279-6ce18bfd0ea6",
+      "name": "Log Missed Call",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sms",
+        "operation": "send",
+        "from": "={{ $('Call Status').item.json.body.To }}",
+        "to": "={{ $('Missed Call?').item.json.phone }}",
+        "message": "Hi! This is [Your Business] - sorry we missed your call. How can we help? Reply here and we'll get right back to you."
+      },
+      "id": "493d56cd-5bc7-4bdc-b34e-034c3eeccda4",
+      "name": "Text Caller Back",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PASTE_YOUR_TELEGRAM_CHAT_ID",
+        "text": "=📞 Missed call from {{ $('Missed Call?').item.json.phone }} - texted them back automatically.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "4320ddf5-b04b-410c-8725-245f95cd20c2",
+      "name": "Tell Owner (Missed Call)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "missed-call-sms",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "6b8648da-fde9-4856-b47d-5fce97d1ac81",
+      "name": "SMS Reply",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        440
+      ],
+      "webhookId": "5be4c1e7-8e67-41a8-ab46-4b3ab92a6726"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<Response></Response>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/xml"
+              }
+            ]
+          }
+        }
+      },
+      "id": "966a4ebb-cd70-435c-9b91-d10daad15719",
+      "name": "Ack SMS",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gemini-flash-latest', temperature: 0.2, response_format: { type: 'json_object' }, messages: [ { role: 'system', content: \"You are the friendly text assistant for a small business called [Your Business]. A customer is texting us, usually after we missed their call. Reply in JSON with keys: need (a short phrase), urgency (low, medium or high), summary (one sentence for the owner), ai_reply (a warm SMS under 300 characters that confirms we got the message and the owner will call back soon; ask one useful question if key details are missing). Never quote prices, never promise times or bookings.\" }, { role: 'user', content: 'Customer text: ' + $json.body.Body } ] }) }}",
+        "options": {}
+      },
+      "id": "3c690d75-ab35-4a7d-a7d0-1c88bb4f8c65",
+      "name": "AI: Understand Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map((item, i) => {\n  const sms = $('SMS Reply').all()[i].json.body;\n  const ai = JSON.parse(item.json.choices[0].message.content);\n  return { json: { time: new Date().toLocaleString(), phone: sms.From, status: 'replied by text', message: sms.Body, need: ai.need, urgency: ai.urgency, summary: ai.summary, ai_reply: ai.ai_reply }, pairedItem: { item: i } };\n});"
+      },
+      "id": "f6173035-10f4-4c87-8ab9-9a53e7d8a4a5",
+      "name": "Read AI Answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PASTE_YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "72071253-9e43-4d3a-bf5b-0fef91b9958e",
+      "name": "Log Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sms",
+        "operation": "send",
+        "from": "={{ $('SMS Reply').item.json.body.To }}",
+        "to": "={{ $('Read AI Answer').item.json.phone }}",
+        "message": "={{ $('Read AI Answer').item.json.ai_reply }}"
+      },
+      "id": "c0753696-2bab-46b5-9644-3c82dc867126",
+      "name": "Send AI Reply",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "PASTE_YOUR_TELEGRAM_CHAT_ID",
+        "text": "=💬 New lead ({{ $('Read AI Answer').item.json.urgency }}) {{ $('Read AI Answer').item.json.phone }}\n{{ $('Read AI Answer').item.json.summary }}\n\nThey said: \"{{ $('Read AI Answer').item.json.message }}\"",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "a8fe744d-992e-4527-829c-21bf54b6405a",
+      "name": "Tell Owner (New Lead)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        440
+      ]
+    }
+  ],
+  "connections": {
+    "Incoming Call": {
+      "main": [
+        [
+          {
+            "node": "Forward to Your Phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Status": {
+      "main": [
+        [
+          {
+            "node": "Ack Call Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ack Call Status": {
+      "main": [
+        [
+          {
+            "node": "Missed Call?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Missed Call?": {
+      "main": [
+        [
+          {
+            "node": "Log Missed Call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Missed Call": {
+      "main": [
+        [
+          {
+            "node": "Text Caller Back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Caller Back": {
+      "main": [
+        [
+          {
+            "node": "Tell Owner (Missed Call)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SMS Reply": {
+      "main": [
+        [
+          {
+            "node": "Ack SMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ack SMS": {
+      "main": [
+        [
+          {
+            "node": "AI: Understand Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI: Understand Message": {
+      "main": [
+        [
+          {
+            "node": "Read AI Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read AI Answer": {
+      "main": [
+        [
+          {
+            "node": "Log Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Lead": {
+      "main": [
+        [
+          {
+            "node": "Send AI Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send AI Reply": {
+      "main": [
+        [
+          {
+            "node": "Tell Owner (New Lead)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

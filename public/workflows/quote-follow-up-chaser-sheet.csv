@@ -1,0 +1,2 @@
+quote_id,customer_name,email,service,amount,sent_date,status,followups_sent,last_followup
+Q-1001,Maria Santos,maria@example.com,Kitchen repaint,"$1,200",2026-12-01,sent,0,
