@@ -1,0 +1,196 @@
+/**
+ * Makes the whole Google Sheet for the simple shop bot: tabs, sample products with photos, colors, dropdowns, locks.
+ *   New EMPTY Google Sheet → Extensions → Apps Script → paste this → Save → Run setupSheet → Allow.
+ * Safe to run again: it never changes rows you already have. It only puts back colors, dropdowns, locks and formulas.
+ */
+// "you" = the seller edits it (green). "bot" = filled in automatically (grey).
+const COLUMNS = {
+  Products: {
+    sku: 'you', photo: 'bot', name: 'you', category: 'you', specs: 'you', best_for: 'you', price_php: 'you', stock: 'you',
+    left: 'bot', description: 'you', photo_url: 'you', photo_credit: 'you',
+  },
+  Orders: {
+    order_id: 'bot', created_at: 'bot', updated_at: 'bot', status: 'you', seller_reason: 'bot', product: 'bot', sku: 'bot', qty: 'bot',
+    total_php: 'bot', customer_name: 'bot', phone: 'bot', email: 'bot', get_date: 'bot', sender_id: 'bot',
+  },
+  'Shop Info': { topic: 'you', details: 'you' },
+};
+const HELP = {
+  sku: 'A short code, different for every product (like LP-11). Never change the code of an old product.',
+  photo: 'Shows the picture from photo_url by itself.',
+  stock: 'How many you put in the shop. Add to it when new items arrive.',
+  left: 'stock minus approved and sold orders. The AI only sells what is left here.',
+  photo_url: 'A direct picture link that ends in .jpg or .png. The customer gets this picture on Messenger.',
+  photo_credit: 'Who took the photo. Needed for the free sample photos. Leave empty for your own photos.',
+  status: 'Change to "sold" when the customer paid and has the item. Approve and decline in Telegram, not here.',
+};
+const CATEGORIES = ['Laptop', 'Gaming laptop', 'Desktop PC', 'PC part', 'Accessory'];
+const STATUS_COLORS = { pending: '#FEF08A', approved: '#BBF7D0', sold: '#BFDBFE', declined: '#FECACA', cancelled: '#D1D5DB' };
+const GREEN = '#BBF7D0', GREY = '#E5E7EB', DARK = '#1F2937';
+const ROWS = 300; // rows that get formulas, dropdowns and colors
+
+// Prices, stock and customers are made up. Photos are free ones from Wikimedia Commons.
+const PRODUCTS = [
+  ["LP-01", "", "ASUS Vivobook 15", "Laptop", "Intel Core i3-1215U, 8GB RAM, 512GB SSD, 15.6 inch FHD", "school, browsing, online class", 22995, 5, "", "Simple and light everyday laptop. Good first laptop for students.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d3/Asus_Vivobook_15.jpg/960px-Asus_Vivobook_15.jpg", "LeopardWin, CC0, Wikimedia Commons"],
+  ["LP-02", "", "Acer Aspire 5 A515", "Laptop", "Intel Core i5, 8GB RAM, 512GB SSD, 15.6 inch FHD", "school, office", 27995, 4, "", "Full keyboard with number pad. Good for Word, Excel and online meetings.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/Acer_Aspire_A515-51.jpg/960px-Acer_Aspire_A515-51.jpg", "Woofstarcat, CC BY-SA 4.0, Wikimedia Commons"],
+  ["LP-03", "", "Lenovo IdeaPad Flex 14", "Laptop", "AMD Ryzen 5, 8GB RAM, 512GB SSD, 14 inch touch screen, folds 360", "school, notes, drawing", 32995, 3, "", "Touch screen that folds into a tablet. Good for notes and light drawing.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b8/Lenovo_IdeaPad_Flex14_laptop.jpg/960px-Lenovo_IdeaPad_Flex14_laptop.jpg", "Info-farmer, CC0, Wikimedia Commons"],
+  ["LP-04", "", "Lenovo ThinkPad T14", "Laptop", "AMD Ryzen 5 PRO, 16GB RAM, 512GB SSD, 14 inch FHD", "office, programming", 38995, 3, "", "Strong business laptop with a very good keyboard. 16GB RAM for many tabs.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/ThinkPad_T14.jpg/960px-ThinkPad_T14.jpg", "Edvard10, CC0, Wikimedia Commons"],
+  ["LP-05", "", "MSI Thin GF63", "Gaming laptop", "Intel Core i5-12450H, RTX 2050 4GB, 8GB RAM, 512GB SSD, 15.6 inch 144Hz", "entry gaming (Valorant, Dota 2, LoL)", 39995, 2, "", "Our cheapest real gaming laptop. Thin and light for a gaming laptop.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/00/MSI_Thin_GF63_12UC-667_HOF2183-HDR_RAW-Export.png/500px-MSI_Thin_GF63_12UC-667_HOF2183-HDR_RAW-Export.png", "PantheraLeo1359531, CC BY 4.0, Wikimedia Commons"],
+  ["LP-06", "", "Acer Nitro V 15", "Gaming laptop", "Intel Core i5-13420H, RTX 3050 6GB, 16GB RAM, 512GB SSD, 15.6 inch 144Hz", "gaming, video editing", 47995, 3, "", "Popular gaming pick under 50k. Most games run well on medium settings.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Acer_Nitro_V_15_2026-08-15_gaming_laptop_02.jpg/960px-Acer_Nitro_V_15_2026-08-15_gaming_laptop_02.jpg", "P1898, CC BY 4.0, Wikimedia Commons"],
+  ["LP-07", "", "HP Victus 16", "Gaming laptop", "AMD Ryzen 5, RTX 4050 6GB, 16GB RAM, 512GB SSD, 16 inch 144Hz", "gaming, school, editing", 55995, 2, "", "Big screen and good cooling. Looks simple, so it also fits the office.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/93/HP_Victus_laptop_2.jpg/960px-HP_Victus_laptop_2.jpg", "OhanaUnitedTalk page, CC BY-SA 4.0, Wikimedia Commons"],
+  ["LP-08", "", "ASUS TUF Gaming 15", "Gaming laptop", "AMD Ryzen 7, RTX 4060 8GB, 16GB RAM, 1TB SSD, 15.6 inch 144Hz", "serious gaming, 3D, editing", 69995, 1, "", "Very tough body and a strong graphics card for new games on high settings.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/ASUS_TUF_Gaming_5_Pro_Laptop.jpg/960px-ASUS_TUF_Gaming_5_Pro_Laptop.jpg", "HuangWending18072009, CC0, Wikimedia Commons"],
+  ["LP-09", "", "Apple MacBook Air M2", "Laptop", "Apple M2, 8GB memory, 256GB SSD, 13.6 inch", "students, design, travel", 52990, 2, "", "Silent, very light, and the battery lasts all day.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/M2_Macbook_Air_Starlight_model.jpg/960px-M2_Macbook_Air_Starlight_model.jpg", "KKPCW（Kyu3）, CC BY-SA 4.0, Wikimedia Commons"],
+  ["LP-10", "", "ASUS Vivobook S16", "Laptop", "Intel Core Ultra 5, 16GB RAM, 1TB SSD, 16 inch OLED", "office, photo editing", 59995, 0, "", "Big and beautiful OLED screen. Sold out right now, new stock is coming.", "https://upload.wikimedia.org/wikipedia/commons/0/05/Vivobook_S16.jpg", "Tech Savvy User, CC0, Wikimedia Commons"],
+  ["PC-01", "", "Budget Gaming PC set", "Desktop PC", "Ryzen 5 5600, RX 6600 8GB, 16GB RAM, 512GB SSD, RGB case (no monitor)", "1080p gaming", 32995, 3, "", "Ready-to-use gaming PC. Valorant, GTA V and NBA 2K run smoothly at 1080p.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f4/Gaming_pc.jpg/960px-Gaming_pc.jpg", "Prolete, CC0, Wikimedia Commons"],
+  ["PC-02", "", "Pro Gaming PC set", "Desktop PC", "Ryzen 7 7700, RTX 4070 12GB, 32GB RAM, 1TB SSD, glass case (no monitor)", "1440p gaming, streaming, editing", 84995, 1, "", "Strong PC for gaming, streaming and video editing at the same time.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/MSI-Gaming-PC_2024-09-30.png/960px-MSI-Gaming-PC_2024-09-30.png", "MoreThanTech, CC BY 3.0, Wikimedia Commons"],
+  ["PT-01", "", "ASUS Radeon RX 6600 XT 8GB", "PC part", "8GB GDDR6, needs a 500W power supply, 1x 8-pin", "1080p gaming upgrade", 13995, 4, "", "Easy upgrade for smooth 1080p gaming.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f9/ASUS_AMD_RX_6600_XT_-_Dual_fan_%2852000061780%29.jpg/960px-ASUS_AMD_RX_6600_XT_-_Dual_fan_%2852000061780%29.jpg", "Chi Ho Chan from Hong Kong, CC BY 2.0, Wikimedia Commons"],
+  ["PT-02", "", "Samsung 980 PRO 1TB SSD", "PC part", "NVMe M.2, PCIe 4.0, up to 7000 MB/s", "faster PC, more space", 5995, 8, "", "Makes Windows and games load much faster. Fits most newer laptops and PCs.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/Samsung_980_PRO_PCIe_4.0_NVMe_SSD_1TB-top_PNr%C2%B00915.jpg/960px-Samsung_980_PRO_PCIe_4.0_NVMe_SSD_1TB-top_PNr%C2%B00915.jpg", "D-Kuru, CC BY-SA 4.0, Wikimedia Commons"],
+  ["PT-03", "", "Corsair Vengeance 16GB DDR4 (2x8GB)", "PC part", "DDR4 3200, for desktop PCs only", "PC upgrade", 2495, 10, "", "Good upgrade when your desktop is slow with many tabs or games.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/94/2%2A8Go_DDR4_Corsair_-_2018-05-08.jpg/960px-2%2A8Go_DDR4_Corsair_-_2018-05-08.jpg", "Bretwa, CC BY-SA 4.0, Wikimedia Commons"],
+  ["AC-01", "", "Mechanical Keyboard RGB", "Accessory", "Compact, RGB lights, USB", "gaming, typing", 1495, 12, "", "Nice clicky feel and bright lights.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7f/Beautiful_Mechanical_Keyboard.jpg/960px-Beautiful_Mechanical_Keyboard.jpg", "Anirban Saha, CC BY-SA 4.0, Wikimedia Commons"],
+  ["AC-02", "", "Logitech G703 Mouse", "Accessory", "Wireless, 25K sensor, 6 buttons", "gaming", 3495, 5, "", "Comfortable wireless gaming mouse.", "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c9/Logitech%28G703%29_mouse.jpg/960px-Logitech%28G703%29_mouse.jpg", "Slackman12, CC BY-SA 4.0, Wikimedia Commons"]
+];
+const ORDERS = [
+  ["ORD-261208-101502", "2026-12-08 10:15", "2026-12-08 10:40", "sold", "", "ASUS Vivobook 15", "LP-01", 1, 22995, "Maria Santos", "09171234567", "maria.santos@example.com", "2026-12-09 15:00", "fb-0000000001"],
+  ["ORD-261210-133011", "2026-12-10 13:30", "2026-12-10 14:02", "approved", "", "Acer Nitro V 15", "LP-06", 1, 47995, "Paolo Reyes", "09981234567", "paolo.reyes@example.com", "2026-12-14 11:00", "fb-0000000002"],
+  ["ORD-261210-161245", "2026-12-10 16:12", "2026-12-10 16:20", "declined", "Dec 25 is a holiday. Please choose another day.", "Budget Gaming PC set", "PC-01", 1, 32995, "Ana Cruz", "09201234567", "ana.cruz@example.com", "2026-12-25 10:00", "fb-0000000003"],
+  ["ORD-261211-094530", "2026-12-11 09:45", "2026-12-11 09:45", "pending", "", "Mechanical Keyboard RGB", "AC-01", 2, 2990, "Leo Garcia", "09351234567", "leo.garcia@example.com", "2026-12-15 13:00", "fb-0000000004"]
+];
+const SHOP_INFO = [
+  ["Shop name", "TechHub PC & Laptop Center"],
+  ["Address", "Unit 12, 2F Gilmore IT Center, Aurora Blvd, Quezon City"],
+  ["Opening hours", "Monday to Saturday, 10:00 AM to 7:00 PM. Closed on Sundays."],
+  ["Closed dates", "Dec 25, Dec 30, Dec 31, Jan 1"],
+  ["How to get it", "Pick up in the shop during opening hours. Metro Manila delivery by Lalamove, paid by the customer."],
+  ["Payment", "Cash, GCash or bank transfer in the shop when you get the item. No payment in chat."],
+  ["Warranty", "1 year on laptops and PC sets, 6 months on parts, 7 days replacement for factory defects."]
+];
+const GUIDE = [
+  ["ROLE", "CAN DO", "MUST NOT DO"],
+  ["Seller", "Edit the GREEN columns: add products, change price and stock, set an order to sold. Tap Approve or Decline in Telegram.", "Do not type in GREY columns. Do not rename tabs or column names."],
+  ["Shop owner", "Everything the seller does, plus edit Shop Info and the column names, and choose who can open this sheet (Share button).", "Do not share this sheet with \"Anyone with the link\". It has customer phone numbers and emails."],
+  ["AI bot (n8n)", "Reads Products and Shop Info. Adds new orders. Fills the GREY columns.", "Never changes a price, the stock or the product list. Never approves an order by itself."],
+  ["Customer", "Chats on Messenger only. Sees products, prices and their own orders.", "Never sees this sheet or other customers."],
+  ["", "", ""],
+  ["COLOR", "MEANING", ""],
+  ["GREEN", "The seller edits this.", ""],
+  ["GREY", "Filled in automatically. Do not type here.", ""],
+  ["", "", ""],
+  ["I WANT TO...", "DO THIS", ""],
+  ["Add a product", "Products tab: go to the first empty row, fill the green cells with a new sku (like LP-11). The photo and \"left\" fill in by themselves.", ""],
+  ["Change a price or add stock", "Products tab: type the new price_php, or add to the stock number. The AI uses it on the next message.", ""],
+  ["Add a photo", "Paste a direct picture link in photo_url (it ends in .jpg or .png). Free: upload at postimages.org and copy the Direct link.", ""],
+  ["Approve or decline", "In Telegram, tap the button under the order. Changing the status here does NOT message the customer.", ""],
+  ["Mark as sold", "Orders tab: when the customer has paid and has the item, change status to sold.", ""],
+  ["Cancel an order", "Orders tab: change status to cancelled. The item goes back to \"left\" by itself.", ""],
+  ["Understand stock and left", "stock = how many you put in. left = stock minus approved and sold orders. Do not lower stock by hand for orders from this sheet.", ""],
+  ["Clean up old sold orders", "First lower stock by the number sold, then delete the rows.", ""]
+];
+const SAMPLE = { Products: PRODUCTS, Orders: ORDERS, 'Shop Info': SHOP_INFO };
+
+function setupSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+
+  // Another bot's sheet may also have an "Orders" tab. Check every tab before touching anything.
+  for (const tab of Object.keys(COLUMNS)) {
+    const old = ss.getSheetByName(tab);
+    if (!old || !old.getLastRow()) continue;
+    const want = Object.keys(COLUMNS[tab]);
+    const have = old.getRange(1, 1, 1, want.length).getValues()[0].map(x => String(x).trim());
+    if (have.join() !== want.join()) {
+      ui.alert('Stopped. Nothing was changed.\n\nThe tab "' + tab + '" has different columns than this bot needs. Please run this in a new, empty Google Sheet.');
+      return;
+    }
+  }
+
+  const sheetOf = {};
+  for (const tab of Object.keys(COLUMNS)) {
+    const sh = sheetOf[tab] = ss.getSheetByName(tab) || ss.insertSheet(tab);
+    const cols = Object.keys(COLUMNS[tab]);
+    if (sh.getMaxRows() < ROWS + 1) sh.insertRowsAfter(sh.getMaxRows(), ROWS + 1 - sh.getMaxRows());
+    // Text format first, or Google turns 0917... into 917... and dates into its own format.
+    ['order_id', 'created_at', 'updated_at', 'phone', 'get_date', 'sender_id'].filter(c => cols.includes(c))
+      .forEach(c => sh.getRange(2, cols.indexOf(c) + 1, ROWS).setNumberFormat('@'));
+    if (!sh.getLastRow()) sh.getRange(1, 1, SAMPLE[tab].length + 1, cols.length).setValues([cols, ...SAMPLE[tab]]);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, ROWS + 1, cols.length).setVerticalAlignment('middle').setWrap(true);
+    cols.forEach((c, i) => {
+      const you = COLUMNS[tab][c] === 'you';
+      sh.getRange(1, i + 1).setBackground(you ? GREEN : GREY).setFontWeight('bold')
+        .setNote((you ? 'GREEN = the seller edits this.' : 'GREY = filled in automatically. Do not type here.') + (HELP[c] ? '\n' + HELP[c] : ''));
+      if (!you) sh.getRange(2, i + 1, ROWS).setBackground('#F9FAFB');
+    });
+  }
+
+  const products = sheetOf.Products, orders = sheetOf.Orders;
+  const p = c => Object.keys(COLUMNS.Products).indexOf(c) + 1;
+  const o = c => Object.keys(COLUMNS.Orders).indexOf(c) + 1;
+  const L = n => String.fromCharCode(64 + n); // column letter, A to Z
+  const ord = c => 'Orders!$' + L(o(c)) + '$2:$' + L(o(c)) + '$' + 5000;
+
+  // photo and left work by themselves on every row, also for products added later.
+  const photo = [], left = [];
+  for (let r = 2; r <= ROWS + 1; r++) {
+    photo.push(['=IF(' + L(p('photo_url')) + r + '="","",IMAGE(' + L(p('photo_url')) + r + '))']);
+    left.push(['=IF(A' + r + '="","",' + L(p('stock')) + r + '-SUMIFS(' + ord('qty') + ',' + ord('sku') + ',A' + r + ',' + ord('status') + ',"approved")'
+      + '-SUMIFS(' + ord('qty') + ',' + ord('sku') + ',A' + r + ',' + ord('status') + ',"sold"))']);
+  }
+  if (orders.getMaxRows() < 5000) orders.insertRowsAfter(orders.getMaxRows(), 5000 - orders.getMaxRows());
+  products.getRange(2, p('photo'), ROWS).setFormulas(photo);
+  products.getRange(2, p('left'), ROWS).setFormulas(left);
+  products.setRowHeights(2, PRODUCTS.length, 80);
+  products.getRange(2, p('price_php'), ROWS).setNumberFormat('₱#,##0');
+  orders.getRange(2, o('total_php'), 4999).setNumberFormat('₱#,##0');
+  widths(products, { photo: 120, name: 190, specs: 260, best_for: 170, description: 260, photo_url: 160, photo_credit: 160 }, p);
+  widths(orders, { order_id: 160, created_at: 125, updated_at: 125, seller_reason: 200, product: 190, customer_name: 140, email: 200, get_date: 125, sender_id: 140 }, o);
+  sheetOf['Shop Info'].setColumnWidth(1, 150).setColumnWidth(2, 600);
+
+  // Dropdowns and number checks.
+  const V = () => SpreadsheetApp.newDataValidation();
+  products.getRange(2, p('category'), ROWS).setDataValidation(V().requireValueInList(CATEGORIES, true).setAllowInvalid(true).build());
+  for (const c of ['price_php', 'stock']) products.getRange(2, p(c), ROWS)
+    .setDataValidation(V().requireNumberGreaterThanOrEqualTo(0).setAllowInvalid(false).setHelpText('Numbers only, 0 or more.').build());
+  orders.getRange(2, o('status'), 4999).setDataValidation(V().requireValueInList(Object.keys(STATUS_COLORS), true).setAllowInvalid(false).build());
+
+  // Colors that change by themselves: order status, and products that are sold out (red) or almost (orange).
+  const leftCol = products.getRange(2, p('left'), ROWS), statusCol = orders.getRange(2, o('status'), 4999);
+  const l = '$' + L(p('left')) + '2';
+  const rule = () => SpreadsheetApp.newConditionalFormatRule();
+  products.setConditionalFormatRules([
+    rule().whenFormulaSatisfied('=AND(ISNUMBER(' + l + '),' + l + '<=0)').setBackground('#FECACA').setRanges([leftCol]).build(),
+    rule().whenFormulaSatisfied('=AND(ISNUMBER(' + l + '),' + l + '=1)').setBackground('#FED7AA').setRanges([leftCol]).build(),
+  ]);
+  orders.setConditionalFormatRules(Object.keys(STATUS_COLORS).map(s => rule().whenTextEqualTo(s).setBackground(STATUS_COLORS[s]).setRanges([statusCol]).build()));
+
+  // Guide tab: who may do what. Always rewritten, it holds no shop data.
+  const guide = ss.getSheetByName('Guide') || ss.insertSheet('Guide', 0);
+  guide.clear();
+  guide.getRange(1, 1, GUIDE.length, 3).setValues(GUIDE).setWrap(true).setVerticalAlignment('top');
+  guide.setColumnWidth(1, 190).setColumnWidth(2, 520).setColumnWidth(3, 420);
+  GUIDE.forEach((row, i) => {
+    if (['ROLE', 'COLOR', 'I WANT TO...'].includes(row[0])) guide.getRange(i + 1, 1, 1, 3).setBackground(DARK).setFontColor('#FFFFFF').setFontWeight('bold');
+    else if (row[0]) guide.getRange(i + 1, 1).setFontWeight('bold').setBackground(row[0] === 'GREEN' ? GREEN : row[0] === 'GREY' ? GREY : null);
+  });
+
+  lockRoles(ss, sheetOf, guide);
+  const blank = ss.getSheetByName('Sheet1');
+  if (blank && !blank.getLastRow()) ss.deleteSheet(blank);
+  ui.alert('Done! Read the Guide tab first.\n\nYour sheet ID (needed for n8n):\n' + ss.getId());
+}
+
+function widths(sh, w, col) { Object.keys(w).forEach(c => sh.setColumnWidth(col(c), w[c])); }
+
+// The roles: only the owner edits column names, Shop Info and Guide. Grey columns show a warning before anyone types there.
+function lockRoles(ss, sheetOf, guide) {
+  [SpreadsheetApp.ProtectionType.RANGE, SpreadsheetApp.ProtectionType.SHEET].forEach(t =>
+    ss.getProtections(t).filter(x => String(x.getDescription()).startsWith('[shop bot]')).forEach(x => x.remove()));
+  const me = Session.getEffectiveUser();
+  const ownerOnly = (x, why) => { x.setDescription('[shop bot] ' + why); x.addEditor(me); x.removeEditors(x.getEditors()); if (x.canDomainEdit()) x.setDomainEdit(false); };
+  ownerOnly(sheetOf['Shop Info'].protect(), 'Only the owner edits Shop Info');
+  ownerOnly(guide.protect(), 'Only the owner edits the Guide');
+  for (const tab of ['Products', 'Orders']) {
+    const cols = Object.keys(COLUMNS[tab]), sh = sheetOf[tab];
+    ownerOnly(sh.getRange(1, 1, 1, cols.length).protect(), 'Column names: the bot needs them exactly like this');
+    cols.forEach((c, i) => { if (COLUMNS[tab][c] === 'bot') sh.getRange(2, i + 1, sh.getMaxRows() - 1).protect().setDescription('[shop bot] Filled in automatically: ' + c).setWarningOnly(true); });
+  }
+}
